@@ -7,7 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { StatusChip } from "@/components/StatusChip";
 import { supabase } from "@/lib/supabase";
 import { Asset } from "@/types";
-import { formatDateIndo, formatRupiah, getDurationDays } from "@/lib/utils";
+import { formatDateIndo, formatRupiah, getDurationDays, getAssetImage } from "@/lib/utils";
 import { toast } from "sonner";
 
 export default function PinjamAsetPage() {
@@ -123,7 +123,7 @@ export default function PinjamAsetPage() {
       }
 
       // 1. Conflict Check: check if another request overlaps with this date range
-      const { data: conflicts, error: conflictError } = await supabase
+      const { data: overlappingLoans, error: conflictError } = await supabase
         .from("loan_requests")
         .select("id, request_code, tgl_pinjam, tgl_kembali_rencana")
         .eq("id_aset", assetId)
@@ -132,11 +132,44 @@ export default function PinjamAsetPage() {
 
       if (conflictError) throw conflictError;
 
-      if (conflicts && conflicts.length > 0) {
+      // Generate dates in the requested range to check daily availability
+      const datesInRange: string[] = [];
+      let currentDate = new Date(tglPinjam);
+      const endDate = new Date(tglKembali);
+      
+      while (currentDate <= endDate) {
+        datesInRange.push(currentDate.toISOString().split("T")[0]);
+        currentDate.setDate(currentDate.getDate() + 1);
+      }
+
+      if (!asset) {
+        toast.error("Data aset tidak ditemukan.");
+        setSubmitting(false);
+        return;
+      }
+
+      // Check if the asset has enough quantity on each day in the range
+      const maxAllowed = asset.jumlah_total;
+      let conflictFound = false;
+      let conflictDate = "";
+
+      for (const dateStr of datesInRange) {
+        const activeCount = (overlappingLoans || []).filter((loan) => {
+          const start = loan.tgl_pinjam;
+          const end = loan.tgl_kembali_rencana;
+          return dateStr >= start && dateStr <= end;
+        }).length;
+
+        if (activeCount >= maxAllowed) {
+          conflictFound = true;
+          conflictDate = dateStr;
+          break;
+        }
+      }
+
+      if (conflictFound) {
         toast.error(
-          `Jadwal bentrok dengan peminjaman lain (${conflicts[0].request_code}: ${formatDateIndo(
-            conflicts[0].tgl_pinjam
-          )} s.d ${formatDateIndo(conflicts[0].tgl_kembali_rencana)}).`
+          `Stok aset tidak tersedia pada tanggal ${formatDateIndo(conflictDate)} karena sudah dipinjam sepenuhnya oleh peminjaman lain.`
         );
         setSubmitting(false);
         return;
@@ -201,8 +234,14 @@ export default function PinjamAsetPage() {
             <span>&gt;</span>
             <span className="text-gray-700 font-medium">Ajukan Permohonan</span>
           </nav>
-          <div className="text-gray-400 text-sm font-semibold bg-white border border-[#E2E8F0] px-3 py-1 rounded-md shadow-sm">
-            [Anggota] - <span className="font-mono">{clockTime || "00:00:00"}</span>
+          <div className="flex items-center gap-2 text-gray-500 text-xs font-semibold self-end md:self-auto bg-white border border-[#E2E8F0] px-3 py-1.5 rounded-full shadow-sm">
+            <span className="flex h-2 w-2 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="text-[#0F265C] font-semibold">Anggota</span>
+            <span className="text-gray-300">|</span>
+            <span className="font-mono text-gray-400">{clockTime || "00:00:00"}</span>
           </div>
         </div>
 
@@ -244,16 +283,12 @@ export default function PinjamAsetPage() {
                 </div>
                 <div className="p-6">
                   {/* Photo */}
-                  <div className="aspect-video w-full bg-slate-100 rounded-lg overflow-hidden flex items-center justify-center text-gray-300 mb-4">
-                    {asset.foto ? (
-                      <img
-                        src={asset.foto}
-                        alt={asset.nama_aset}
-                        className="object-cover w-full h-full"
-                      />
-                    ) : (
-                      <ImageIcon className="w-12 h-12" />
-                    )}
+                  <div className="aspect-video w-full bg-slate-100 rounded-lg overflow-hidden flex items-center justify-center mb-4">
+                    <img
+                      src={getAssetImage(asset.foto, asset.kategori, asset.nama_aset)}
+                      alt={asset.nama_aset}
+                      className="object-cover w-full h-full"
+                    />
                   </div>
                   
                   {/* Info table style rows */}

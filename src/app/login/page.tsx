@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Lock, Eye, EyeOff, User, Smartphone, Building, Key } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, User, Building } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { setCookie } from "@/lib/utils";
@@ -17,10 +17,11 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [nimNip, setNimNip] = useState("");
-  const [noHp, setNoHp] = useState("");
-  const [role, setRole] = useState("anggota"); // 'anggota' or 'admin'
   const [rememberMe, setRememberMe] = useState(false);
+
+  // Email verification simulation states
+  const [showVerifyScreen, setShowVerifyScreen] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
 
   // Authenticate user
   const handleSignIn = async (e: React.FormEvent) => {
@@ -97,8 +98,13 @@ export default function LoginPage() {
   // Register user
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password || !fullName || !nimNip || !noHp) {
-      toast.error("Semua kolom registrasi wajib diisi");
+    if (!email || !password || !fullName) {
+      toast.error("Nama lengkap, email, dan password wajib diisi");
+      return;
+    }
+
+    if (!email.endsWith("uinjkt.ac.id")) {
+      toast.error("Harus menggunakan email resmi UIN Jakarta (*.uinjkt.ac.id)");
       return;
     }
 
@@ -110,9 +116,7 @@ export default function LoginPage() {
         options: {
           data: {
             full_name: fullName,
-            role: role,
-            nim_nip: nimNip,
-            no_hp: noHp,
+            role: "anggota",
           },
         },
       });
@@ -120,8 +124,9 @@ export default function LoginPage() {
       if (error) throw error;
 
       if (data.user) {
-        toast.success("Registrasi berhasil! Silakan masuk dengan akun Anda.");
-        setIsSignUp(false);
+        toast.success("Registrasi berhasil! Silakan verifikasi email Anda.");
+        setRegisteredEmail(email);
+        setShowVerifyScreen(true);
         setPassword("");
       }
     } catch (err: any) {
@@ -131,119 +136,6 @@ export default function LoginPage() {
     }
   };
 
-  // SSO Login Simulation
-  const handleSSOLogin = async () => {
-    toast.info("Simulasi masuk via SSO UIN...");
-    // Direct log in with seeded admin/member accounts
-    const targetEmail = role === "admin" 
-      ? (process.env.NEXT_PUBLIC_ADMIN_EMAIL || "") 
-      : (process.env.NEXT_PUBLIC_MEMBER_EMAIL || "");
-    const targetPassword = process.env.NEXT_PUBLIC_DEMO_PASSWORD || "";
-
-    if (!targetEmail || !targetPassword) {
-      toast.error("Gagal Masuk: Kredensial demo belum dikonfigurasi di .env.local");
-      return;
-    }
-    
-    setLoading(true);
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: targetEmail,
-        password: targetPassword,
-      });
-
-      if (error) {
-        // If account does not exist, attempt to sign up first
-        toast.info("Mempersiapkan akun simulasi di database...");
-        const signUpRes = await supabase.auth.signUp({
-          email: targetEmail,
-          password: targetPassword,
-          options: {
-            data: {
-              full_name: role === "admin" ? "Admin Sarpras" : "Budi Santoso",
-              role: role,
-              nim_nip: role === "admin" ? "1989011202301" : "12409031030001",
-              no_hp: role === "admin" ? "081122334455" : "085566778899",
-            }
-          }
-        });
-        
-        if (signUpRes.error) throw signUpRes.error;
-        
-        // Re-login
-        const retryLogin = await supabase.auth.signInWithPassword({
-          email: targetEmail,
-          password: targetPassword,
-        });
-        
-        if (retryLogin.error) throw retryLogin.error;
-        
-        let { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", retryLogin.data.session?.user.id)
-          .single();
-
-        if (profileError || !profile) {
-          // Create profile if missing
-          const { data: newProfile } = await supabase
-            .from("profiles")
-            .insert({
-              id: retryLogin.data.session?.user.id,
-              full_name: role === "admin" ? "Admin Sarpras" : "Budi Santoso",
-              email: targetEmail,
-              role: role,
-              nim_nip: role === "admin" ? "1989011202301" : "12409031030001",
-              no_hp: role === "admin" ? "081122334455" : "085566778899",
-              status_akun: "aktif",
-            })
-            .select("role")
-            .single();
-          profile = newProfile;
-        }
-
-        setCookie("sb-token", retryLogin.data.session?.access_token || "", 1);
-        setCookie("sb-role", profile?.role || role, 1);
-        
-        toast.success(`[SSO] Berhasil masuk sebagai ${role === "admin" ? "Admin" : "Anggota"}`);
-        router.replace(role === "admin" ? "/admin/dashboard" : "/dashboard");
-      } else {
-        let { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", data.session?.user.id)
-          .single();
-
-        if (profileError || !profile) {
-          // Create profile if missing
-          const { data: newProfile } = await supabase
-            .from("profiles")
-            .insert({
-              id: data.session?.user.id,
-              full_name: role === "admin" ? "Admin Sarpras" : "Budi Santoso",
-              email: targetEmail,
-              role: role,
-              nim_nip: role === "admin" ? "1989011202301" : "12409031030001",
-              no_hp: role === "admin" ? "081122334455" : "085566778899",
-              status_akun: "aktif",
-            })
-            .select("role")
-            .single();
-          profile = newProfile;
-        }
-
-        setCookie("sb-token", data.session?.access_token || "", 1);
-        setCookie("sb-role", profile?.role || role, 1);
-        
-        toast.success(`[SSO] Berhasil masuk sebagai ${role === "admin" ? "Admin" : "Anggota"}`);
-        router.replace(role === "admin" ? "/admin/dashboard" : "/dashboard");
-      }
-    } catch (err: any) {
-      toast.error("SSO Simulation error: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row">
@@ -285,12 +177,38 @@ export default function LoginPage() {
 
           {/* Form Card */}
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 shadow-sm">
-            {!isSignUp ? (
+            {showVerifyScreen ? (
+              <div className="space-y-6 text-center py-4">
+                <div className="w-16 h-16 bg-blue-50 text-[#0F265C] rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-100 animate-pulse">
+                  <Mail className="w-8 h-8 text-[#0F265C]" />
+                </div>
+                <h3 className="font-heading font-bold text-xl text-[#0F265C]">
+                  Verifikasi Email Kampus
+                </h3>
+                <p className="font-body text-gray-500 text-sm leading-relaxed max-w-sm mx-auto">
+                  Kami telah mengirimkan tautan verifikasi ke <strong className="text-gray-700">{registeredEmail}</strong>. 
+                  Silakan periksa kotak masuk atau folder spam email UIN Anda dan klik tautan tersebut untuk memverifikasi akun Anda.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowVerifyScreen(false);
+                    setIsSignUp(false);
+                    setEmail("");
+                    setPassword("");
+                    setFullName("");
+                  }}
+                  className="w-full bg-[#0F265C] text-white hover:bg-[#0a1e4a] font-semibold py-3 rounded text-sm transition shadow-md"
+                >
+                  Kembali ke Sign In
+                </button>
+              </div>
+            ) : !isSignUp ? (
               // SIGN IN FORM
               <form onSubmit={handleSignIn} className="space-y-4">
                 <div>
                   <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                    Email SSO UIN
+                    Email Kampus (UIN)
                   </label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
@@ -313,7 +231,7 @@ export default function LoginPage() {
                       href="#"
                       onClick={(e) => {
                         e.preventDefault();
-                        toast.info("Gunakan tombol SSO untuk login bypass.");
+                        toast.info("Silakan hubungi Admin Sarpras HIMSI untuk mereset kata sandi Anda.");
                       }}
                       className="text-xs font-semibold text-[#F7941D] hover:underline"
                     >
@@ -394,53 +312,6 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                      NIM / NIP
-                    </label>
-                    <div className="relative">
-                      <Key className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                      <input
-                        type="text"
-                        value={nimNip}
-                        onChange={(e) => setNimNip(e.target.value)}
-                        placeholder="1240903103..."
-                        className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                      No Handphone
-                    </label>
-                    <div className="relative">
-                      <Smartphone className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                      <input
-                        type="text"
-                        value={noHp}
-                        onChange={(e) => setNoHp(e.target.value)}
-                        placeholder="081234567..."
-                        className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                    Role (Untuk Pilihan Demo)
-                  </label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value)}
-                    className="w-full border border-[#CBD5E1] rounded bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                  >
-                    <option value="anggota">Anggota (Mahasiswa)</option>
-                    <option value="admin">Admin (Pengelola)</option>
-                  </select>
-                </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
                     Password
@@ -464,69 +335,20 @@ export default function LoginPage() {
               </form>
             )}
 
-            {/* Divider */}
-            <div className="relative my-6 text-center">
-              <span className="absolute inset-x-0 top-1/2 border-t border-[#E2E8F0]"></span>
-              <span className="relative bg-white px-3 text-xs text-gray-400 uppercase font-semibold font-body tracking-wider">
-                Atau masuk dengan
-              </span>
-            </div>
-
-            {/* SSO Google / Quick login simulation */}
-            <div className="space-y-3">
-              <div className="flex gap-2">
-                <label className="text-xs font-semibold text-gray-500 flex items-center gap-1">
-                  Pilih Role SSO:
-                </label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="border border-[#CBD5E1] rounded text-xs px-2 py-0.5 bg-gray-50"
-                >
-                  <option value="anggota">Simulasi Anggota (Budi)</option>
-                  <option value="admin">Simulasi Admin (Admin Sarpras)</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={handleSSOLogin}
-                disabled={loading}
-                className="w-full border border-[#0F265C] text-[#0F265C] bg-white hover:bg-slate-50 font-semibold py-2.5 rounded text-sm flex items-center justify-center gap-2 transition"
-              >
-                {/* Standard Google Workspace Icon SVG */}
-                <svg className="w-5 h-5" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.53-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-8.7c0-.47-.02-.94-.09-1.47z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16c-3.11 0-5.74-2.11-6.68-4.96H1.21v3.15C3.18 21.88 7.31 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.32 14.24A7.16 7.16 0 0 1 4.9 12c0-.79.13-1.57.38-2.31V6.54H1.21A11.94 11.94 0 0 0 0 12c0 1.92.45 3.74 1.21 5.46l4.11-3.22z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0C7.31 0 3.18 2.12 1.21 5.46l4.11 3.22c.94-2.85 3.57-4.93 6.68-4.93z"
-                  />
-                </svg>
-                <span>SSO Google Workspace</span>
-              </button>
-            </div>
-
             {/* Toggle Sign Up / Sign In */}
-            <p className="text-center text-xs text-gray-500 mt-6">
-              {isSignUp ? "Sudah memiliki akun?" : "Belum memiliki akun?"}{" "}
-              <button
-                type="button"
-                onClick={() => setIsSignUp(!isSignUp)}
-                className="text-[#F7941D] font-bold hover:underline"
-              >
-                {isSignUp ? "Masuk Sekarang" : "Daftar Akun Baru"}
-              </button>
-            </p>
+            {!showVerifyScreen && (
+              <p className="text-center text-xs text-gray-500 mt-6">
+                {isSignUp ? "Sudah memiliki akun?" : "Belum memiliki akun?"}{" "}
+                <button
+                  type="button"
+                  onClick={() => setIsSignUp(!isSignUp)}
+                  className="text-[#F7941D] font-bold hover:underline"
+                >
+                  {isSignUp ? "Masuk Sekarang" : "Daftar Akun Baru"}
+                </button>
+              </p>
+            )}
+
           </div>
 
           {/* Footer */}

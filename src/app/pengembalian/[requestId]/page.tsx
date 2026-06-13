@@ -7,7 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { StatusChip } from "@/components/StatusChip";
 import { supabase } from "@/lib/supabase";
 import { LoanRequestWithRelations } from "@/types";
-import { formatDateIndo } from "@/lib/utils";
+import { formatDateIndo, getAssetImage } from "@/lib/utils";
 import { toast } from "sonner";
 
 export default function LaporPengembalian() {
@@ -54,6 +54,11 @@ export default function LaporPengembalian() {
 
         if (error) throw error;
         if (data) {
+          if (data.status === "selesai") {
+            toast.info("Peminjaman ini sudah selesai/dikembalikan");
+            router.push("/riwayat");
+            return;
+          }
           const assets = Array.isArray(data.assets) ? data.assets[0] : data.assets;
           const payments = Array.isArray(data.payments) ? data.payments[0] : data.payments;
           setLoan({
@@ -99,35 +104,15 @@ export default function LaporPengembalian() {
         return;
       }
 
-      // 1. Update loan request status to 'selesai' and set return date
-      const { error: loanError } = await supabase
-        .from("loan_requests")
-        .update({
-          status: "selesai",
-          tgl_kembali_aktual: new Date().toISOString().split("T")[0],
-        })
-        .eq("id", loan.id);
+      // 1. Call secure return handler RPC bypassing client RLS limits
+      const { error: rpcError } = await supabase.rpc("confirm_return", {
+        p_loan_id: loan.id,
+      });
 
-      if (loanError) throw loanError;
+      if (rpcError) throw rpcError;
 
-      // 2. Increment asset ketersediaan
+      // 2. Notify Admin
       const asset = loan.assets;
-      if (asset) {
-        const newAvailable = Math.min(asset.jumlah_total, asset.jumlah_tersedia + 1);
-        const newStatus = newAvailable > 0 ? "tersedia" : "dipinjam";
-
-        const { error: assetError } = await supabase
-          .from("assets")
-          .update({
-            jumlah_tersedia: newAvailable,
-            status: newStatus,
-          })
-          .eq("id", asset.id);
-
-        if (assetError) throw assetError;
-      }
-
-      // 3. Notify Admin
       const { data: admins } = await supabase
         .from("profiles")
         .select("id")
@@ -166,8 +151,14 @@ export default function LaporPengembalian() {
             <span>&gt;</span>
             <span className="text-gray-700 font-medium">Kembalikan Aset</span>
           </nav>
-          <div className="text-gray-400 text-sm font-semibold bg-white border border-[#E2E8F0] px-3 py-1 rounded-md shadow-sm">
-            [Anggota] - <span className="font-mono">{clockTime || "00:00:00"}</span>
+          <div className="flex items-center gap-2 text-gray-500 text-xs font-semibold bg-white border border-[#E2E8F0] px-3 py-1.5 rounded-full shadow-sm">
+            <span className="flex h-2 w-2 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="text-[#0F265C] font-semibold">Anggota</span>
+            <span className="text-gray-300">|</span>
+            <span className="font-mono text-gray-400">{clockTime || "00:00:00"}</span>
           </div>
         </div>
 
@@ -207,16 +198,12 @@ export default function LaporPengembalian() {
               
               {/* Card Aset & Rincian */}
               <div className="bg-white border border-[#E2E8F0] rounded-lg p-6 shadow-sm flex flex-col sm:flex-row gap-6">
-                <div className="w-full sm:w-48 h-36 object-cover rounded-lg bg-slate-100 flex items-center justify-center text-gray-400 overflow-hidden border border-gray-100">
-                  {loan.assets?.foto ? (
-                    <img
-                      src={loan.assets.foto}
-                      alt={loan.assets.nama_aset}
-                      className="object-cover w-full h-full"
-                    />
-                  ) : (
-                    <Camera className="w-10 h-10 text-gray-300" />
-                  )}
+                <div className="w-full sm:w-48 h-36 object-cover rounded-lg overflow-hidden border border-gray-100 flex items-center justify-center">
+                  <img
+                    src={getAssetImage(loan.assets?.foto || null, loan.assets?.kategori || "", loan.assets?.nama_aset || "")}
+                    alt={loan.assets?.nama_aset}
+                    className="object-cover w-full h-full"
+                  />
                 </div>
 
                 <div className="flex-1 flex flex-col justify-between">

@@ -8,6 +8,7 @@ import { StatusChip } from "@/components/StatusChip";
 import { supabase } from "@/lib/supabase";
 import { Asset } from "@/types";
 import { toast } from "sonner";
+import { getAssetImage } from "@/lib/utils";
 
 export default function KatalogPage() {
   const router = useRouter();
@@ -76,8 +77,14 @@ export default function KatalogPage() {
           <nav className="text-sm text-gray-400">
             Sistem Informasi Sarpras HIMSI UIN Jakarta &gt; <span className="text-gray-700 font-medium">Katalog Aset</span>
           </nav>
-          <div className="text-gray-400 text-sm font-semibold self-end md:self-auto bg-white border border-[#E2E8F0] px-3 py-1 rounded-md shadow-sm">
-            [Anggota] - <span className="font-mono">{time || "00:00:00"}</span>
+          <div className="flex items-center gap-2 text-gray-500 text-xs font-semibold self-end md:self-auto bg-white border border-[#E2E8F0] px-3 py-1.5 rounded-full shadow-sm">
+            <span className="flex h-2 w-2 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="text-[#0F265C] font-semibold">Anggota</span>
+            <span className="text-gray-300">|</span>
+            <span className="font-mono text-gray-400">{time || "00:00:00"}</span>
           </div>
         </div>
 
@@ -153,21 +160,12 @@ export default function KatalogPage() {
                     </div>
 
                     {/* Image Box */}
-                    <div className="aspect-video w-full bg-slate-100 relative overflow-hidden flex items-center justify-center text-gray-300">
-                      {asset.foto ? (
-                        <img
-                          src={asset.foto}
-                          alt={asset.nama_aset}
-                          className="object-cover w-full h-full"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center">
-                          <ImageIcon className="w-8 h-8 text-gray-300" />
-                          <span className="text-[10px] text-gray-400 mt-1 uppercase tracking-wider">
-                            No Photo
-                          </span>
-                        </div>
-                      )}
+                    <div className="aspect-video w-full bg-slate-100 relative overflow-hidden flex items-center justify-center">
+                      <img
+                        src={getAssetImage(asset.foto, asset.kategori, asset.nama_aset)}
+                        alt={asset.nama_aset}
+                        className="object-cover w-full h-full"
+                      />
                     </div>
 
                     {/* Body */}

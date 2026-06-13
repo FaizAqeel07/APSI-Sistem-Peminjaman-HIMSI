@@ -6,6 +6,7 @@ DROP FUNCTION IF EXISTS public.handle_new_user() CASCADE;
 DROP TRIGGER IF EXISTS set_request_code ON public.loan_requests CASCADE;
 DROP FUNCTION IF EXISTS public.generate_request_code() CASCADE;
 DROP FUNCTION IF EXISTS public.is_admin() CASCADE;
+DROP FUNCTION IF EXISTS public.confirm_return(UUID) CASCADE;
 
 DROP TABLE IF EXISTS public.reports CASCADE;
 DROP TABLE IF EXISTS public.notifications CASCADE;
@@ -189,6 +190,45 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
+-- Function to handle returns securely bypassing client RLS updates
+CREATE OR REPLACE FUNCTION public.confirm_return(p_loan_id UUID)
+RETURNS VOID AS $$
+DECLARE
+  v_asset_id UUID;
+  v_borrower_id UUID;
+  v_status TEXT;
+BEGIN
+  -- Get loan details
+  SELECT id_aset, id_anggota, status INTO v_asset_id, v_borrower_id, v_status
+  FROM public.loan_requests
+  WHERE id = p_loan_id;
+
+  -- Verify authorization: user must be the borrower or an admin
+  IF v_borrower_id = auth.uid() OR public.is_admin() THEN
+    -- Check if current status is active
+    IF v_status != 'aktif' THEN
+      RAISE EXCEPTION 'Peminjaman tidak dalam status aktif';
+    END IF;
+
+    -- 1. Update loan request status to selesai and tgl_kembali_aktual
+    UPDATE public.loan_requests
+    SET status = 'selesai',
+        tgl_kembali_aktual = CURRENT_DATE
+    WHERE id = p_loan_id;
+
+    -- 2. Increment asset ketersediaan
+    UPDATE public.assets
+    SET jumlah_tersedia = LEAST(jumlah_total, jumlah_tersedia + 1),
+        status = CASE WHEN LEAST(jumlah_total, jumlah_tersedia + 1) > 0 THEN 'tersedia' ELSE 'dipinjam' END
+    WHERE id = v_asset_id;
+
+  ELSE
+    RAISE EXCEPTION 'Akses ditolak';
+  END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loan_requests ENABLE ROW LEVEL SECURITY;
@@ -238,6 +278,19 @@ CREATE POLICY "Allow insert own payment or admin" ON public.payments
 
 CREATE POLICY "Allow update payment for admin" ON public.payments
   FOR UPDATE USING (public.is_admin());
+
+CREATE POLICY "Allow update payment for owner" ON public.payments
+  FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.loan_requests 
+      WHERE id = id_peminjaman AND id_anggota = auth.uid()
+    )
+    AND status IN ('menunggu', 'ditolak')
+  )
+  WITH CHECK (
+    status = 'menunggu'
+  );
 
 -- Notifications Policies
 CREATE POLICY "Allow select own notifications" ON public.notifications
