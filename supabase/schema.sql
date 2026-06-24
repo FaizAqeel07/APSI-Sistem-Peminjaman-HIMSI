@@ -237,8 +237,8 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 
 -- Profiles Policies
-CREATE POLICY "Allow select for self or admin" ON public.profiles
-  FOR SELECT USING (auth.uid() = id OR public.is_admin());
+CREATE POLICY "Allow select for self or admin or admin profiles" ON public.profiles
+  FOR SELECT USING (auth.uid() = id OR public.is_admin() OR role = 'admin');
 
 CREATE POLICY "Allow insert for self" ON public.profiles
   FOR INSERT WITH CHECK (auth.uid() = id);
