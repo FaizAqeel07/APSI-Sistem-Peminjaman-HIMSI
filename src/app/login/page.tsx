@@ -9,19 +9,13 @@ import { setCookie } from "@/lib/utils";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // Form states
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
-
-  // Email verification simulation states
-  const [showVerifyScreen, setShowVerifyScreen] = useState(false);
-  const [registeredEmail, setRegisteredEmail] = useState("");
 
   // Authenticate user
   const handleSignIn = async (e: React.FormEvent) => {
@@ -44,9 +38,16 @@ export default function LoginPage() {
         // Fetch user profile to get the role
         let { data: profile, error: profileError } = await supabase
           .from("profiles")
-          .select("role")
+          .select("role, status_akun")
           .eq("id", data.session.user.id)
           .single();
+
+        if (profile && profile.status_akun === "nonaktif") {
+          await supabase.auth.signOut();
+          toast.error("Akun Anda telah dinonaktifkan. Silakan hubungi admin.");
+          setLoading(false);
+          return;
+        }
 
         if (profileError || !profile) {
           // Fallback: If profile doesn't exist, create it manually
@@ -65,7 +66,7 @@ export default function LoginPage() {
               no_hp: isUserAdmin ? "081122334455" : "085566778899",
               status_akun: "aktif",
             })
-            .select("role")
+            .select("role, status_akun")
             .single();
 
           if (insertError) {
@@ -90,47 +91,6 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       toast.error(err.message || "Gagal masuk. Silakan cek email/password.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Register user
-  const handleSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email || !password || !fullName) {
-      toast.error("Nama lengkap, email, dan password wajib diisi");
-      return;
-    }
-
-    if (!email.endsWith("uinjkt.ac.id")) {
-      toast.error("Harus menggunakan email resmi UIN Jakarta (*.uinjkt.ac.id)");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-            role: "anggota",
-          },
-        },
-      });
-
-      if (error) throw error;
-
-      if (data.user) {
-        toast.success("Registrasi berhasil! Silakan verifikasi email Anda.");
-        setRegisteredEmail(email);
-        setShowVerifyScreen(true);
-        setPassword("");
-      }
-    } catch (err: any) {
-      toast.error(err.message || "Gagal registrasi. Silakan coba lagi.");
     } finally {
       setLoading(false);
     }
@@ -170,185 +130,84 @@ export default function LoginPage() {
             HIMSI UIN Jakarta
           </h3>
           <p className="font-body text-gray-500 text-sm mb-6">
-            {isSignUp
-              ? "Silakan buat akun baru untuk mulai meminjam aset organisasi."
-              : "Silakan masuk untuk melanjutkan ke dashboard pengelolaan."}
+            Silakan masuk untuk melanjutkan ke dashboard pengelolaan.
           </p>
 
           {/* Form Card */}
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 shadow-sm">
-            {showVerifyScreen ? (
-              <div className="space-y-6 text-center py-4">
-                <div className="w-16 h-16 bg-blue-50 text-[#0F265C] rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-100 animate-pulse">
-                  <Mail className="w-8 h-8 text-[#0F265C]" />
-                </div>
-                <h3 className="font-heading font-bold text-xl text-[#0F265C]">
-                  Verifikasi Email Kampus
-                </h3>
-                <p className="font-body text-gray-500 text-sm leading-relaxed max-w-sm mx-auto">
-                  Kami telah mengirimkan tautan verifikasi ke <strong className="text-gray-700">{registeredEmail}</strong>. 
-                  Silakan periksa kotak masuk atau folder spam email UIN Anda dan klik tautan tersebut untuk memverifikasi akun Anda.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowVerifyScreen(false);
-                    setIsSignUp(false);
-                    setEmail("");
-                    setPassword("");
-                    setFullName("");
-                  }}
-                  className="w-full bg-[#0F265C] text-white hover:bg-[#0a1e4a] font-semibold py-3 rounded text-sm transition shadow-md"
-                >
-                  Kembali ke Sign In
-                </button>
-              </div>
-            ) : !isSignUp ? (
-              // SIGN IN FORM
-              <form onSubmit={handleSignIn} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                    Email Kampus (UIN)
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="nama@mhs.uinjkt.ac.id"
-                      className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <label className="block text-sm font-semibold text-[#0F265C] font-body">
-                      Password
-                    </label>
-                    <a
-                      href="#"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        toast.info("Silakan hubungi Admin Sarpras HIMSI untuk mereset kata sandi Anda.");
-                      }}
-                      className="text-xs font-semibold text-[#F7941D] hover:underline"
-                    >
-                      Lupa Password?
-                    </a>
-                  </div>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-10 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-3 text-gray-400 hover:text-gray-600 focus:outline-none"
-                    >
-                      {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center space-x-2 text-xs font-medium text-gray-500 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="rounded border-[#CBD5E1] text-[#0F265C] focus:ring-[#3E5C9A]"
-                    />
-                    <span>Ingat saya di perangkat ini</span>
-                  </label>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-[#0F265C] text-white hover:bg-[#0a1e4a] font-semibold py-3 rounded text-sm transition flex items-center justify-center gap-1 shadow-md disabled:opacity-50"
-                >
-                  {loading ? "Memproses..." : "Sign In →"}
-                </button>
-              </form>
-            ) : (
-              // SIGN UP FORM
-              <form onSubmit={handleSignUp} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                    Nama Lengkap
-                  </label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                    <input
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Budi Santoso"
-                      className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                    Email Kampus
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="nama@mhs.uinjkt.ac.id"
-                      className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
-                    Password
-                  </label>
+            {/* SIGN IN FORM */}
+            <form onSubmit={handleSignIn} className="space-y-4">
+              <div>
+                <label className="block text-sm font-semibold text-[#0F265C] mb-1 font-body">
+                  Email Kampus (UIN)
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
                   <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimal 6 karakter"
-                    className="w-full border border-[#CBD5E1] rounded bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nama@mhs.uinjkt.ac.id"
+                    className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
                   />
                 </div>
+              </div>
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-[#F7941D] text-white hover:bg-[#e0830f] font-semibold py-3 rounded text-sm transition shadow-md disabled:opacity-50"
-                >
-                  {loading ? "Mendaftar..." : "Sign Up →"}
-                </button>
-              </form>
-            )}
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-sm font-semibold text-[#0F265C] font-body">
+                    Password
+                  </label>
+                  <a
+                    href="#"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toast.info("Silakan hubungi Admin Sarpras HIMSI untuk mereset kata sandi Anda.");
+                    }}
+                    className="text-xs font-semibold text-[#F7941D] hover:underline"
+                  >
+                    Lupa Password?
+                  </a>
+                </div>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-3 h-5 w-5 text-gray-400" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full border border-[#CBD5E1] rounded bg-white pl-10 pr-10 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] focus:border-[#3E5C9A] transition"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-3 text-gray-400 hover:text-gray-600 focus:outline-none"
+                  >
+                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                  </button>
+                </div>
+              </div>
 
-            {/* Toggle Sign Up / Sign In */}
-            {!showVerifyScreen && (
-              <p className="text-center text-xs text-gray-500 mt-6">
-                {isSignUp ? "Sudah memiliki akun?" : "Belum memiliki akun?"}{" "}
-                <button
-                  type="button"
-                  onClick={() => setIsSignUp(!isSignUp)}
-                  className="text-[#F7941D] font-bold hover:underline"
-                >
-                  {isSignUp ? "Masuk Sekarang" : "Daftar Akun Baru"}
-                </button>
-              </p>
-            )}
+              <div className="flex items-center justify-between">
+                <label className="flex items-center space-x-2 text-xs font-medium text-gray-500 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="rounded border-[#CBD5E1] text-[#0F265C] focus:ring-[#3E5C9A]"
+                  />
+                  <span>Ingat saya di perangkat ini</span>
+                </label>
+              </div>
 
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-[#0F265C] text-white hover:bg-[#0a1e4a] font-semibold py-3 rounded text-sm transition flex items-center justify-center gap-1 shadow-md disabled:opacity-50"
+              >
+                {loading ? "Memproses..." : "Sign In →"}
+              </button>
+            </form>
           </div>
 
           {/* Footer */}

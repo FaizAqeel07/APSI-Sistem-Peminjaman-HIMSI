@@ -13,6 +13,7 @@ import {
   Settings,
   LogOut,
   Plus,
+  Users,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { eraseCookie } from "@/lib/utils";
@@ -35,6 +36,7 @@ export function AdminSidebar() {
     { label: "Pembayaran", path: "/admin/pembayaran", icon: CreditCard },
     { label: "Serah Terima", path: "/admin/serah-terima", icon: Handshake },
     { label: "Laporan", path: "/admin/laporan", icon: BarChart2 },
+    { label: "Manajemen Akun", path: "/admin/akun", icon: Users },
     { label: "Pengaturan", path: "/admin/pengaturan", icon: Settings },
   ];
 
@@ -52,15 +54,6 @@ export function AdminSidebar() {
           <p className="font-body text-xs text-gray-400">HIMSI UIN Jakarta</p>
         </div>
       </div>
-
-      {/* Add Asset Button */}
-      <button
-        onClick={() => router.push("/admin/inventaris?action=add")}
-        className="bg-[#F7941D] text-white hover:bg-[#e0830f] rounded py-2.5 px-4 flex items-center justify-center gap-2 mx-4 mt-6 text-sm font-semibold transition shadow-md"
-      >
-        <Plus className="w-4 h-4" />
-        <span>Tambah Aset</span>
-      </button>
 
       {/* Navigation Links */}
       <nav className="flex-1 mt-6 space-y-1">

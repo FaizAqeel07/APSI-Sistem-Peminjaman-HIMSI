@@ -46,7 +46,15 @@ export default function MemberDashboard() {
         return;
       }
       setUserId(user.id);
-      setUserName(user.user_metadata?.full_name || user.email?.split("@")[0] || "Anggota");
+      
+      // Fetch profile data to get the corrected user name
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", user.id)
+        .single();
+      
+      setUserName(profile?.full_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "Anggota");
 
       try {
         // Fetch Assets
@@ -75,6 +83,10 @@ export default function MemberDashboard() {
     }
 
     loadData();
+
+    // Event listener for profile changes to reload member details reactively
+    window.addEventListener("profileUpdated", loadData);
+    return () => window.removeEventListener("profileUpdated", loadData);
   }, [router]);
 
   // Statistics calculation

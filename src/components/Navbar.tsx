@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, User, LogOut, FileText } from "lucide-react";
+import { Bell, User, LogOut, FileText, Settings, X, Key, ShieldAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { eraseCookie } from "@/lib/utils";
 import { Notification } from "@/types";
+import { toast } from "sonner";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -17,6 +18,13 @@ export function Navbar() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>("");
 
+  // Settings Modal states
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [submittingSettings, setSubmittingSettings] = useState(false);
+
   useEffect(() => {
     let isMounted = true;
     let channel: any = null;
@@ -26,9 +34,21 @@ export function Navbar() {
       if (!isMounted || !user) return;
 
       setUserId(user.id);
-      setUserName(user.user_metadata?.full_name || user.email?.split("@")[0] || "User");
-      fetchNotifications(user.id);
-      
+
+      // Fetch corrected full name from profiles table
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", user.id)
+        .single();
+
+      if (isMounted) {
+        const resolvedName = profile?.full_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "User";
+        setUserName(resolvedName);
+        setNewName(resolvedName);
+        fetchNotifications(user.id);
+      }
+
       // Setup dynamic realtime subscription only if component is still mounted
       channel = supabase
         .channel(`realtime-notifications-${user.id}`)
@@ -48,8 +68,15 @@ export function Navbar() {
     }
     getUser();
 
+    // Re-fetch profile details when profileUpdated custom event is dispatched
+    const handleProfileUpdated = () => {
+      getUser();
+    };
+    window.addEventListener("profileUpdated", handleProfileUpdated);
+
     return () => {
       isMounted = false;
+      window.removeEventListener("profileUpdated", handleProfileUpdated);
       if (channel) {
         supabase.removeChannel(channel);
       }
@@ -88,6 +115,60 @@ export function Navbar() {
     eraseCookie("sb-token");
     eraseCookie("sb-role");
     router.replace("/login");
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userId) return;
+    if (!newName.trim()) {
+      toast.error("Nama lengkap tidak boleh kosong!");
+      return;
+    }
+
+    setSubmittingSettings(true);
+    try {
+      // 1. Update Name in profiles table
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({
+          full_name: newName,
+        })
+        .eq("id", userId);
+
+      if (profileError) throw profileError;
+
+      // 2. If password field is filled, update it in auth
+      if (newPassword) {
+        if (newPassword.length < 6) {
+          toast.error("Password baru minimal harus 6 karakter!");
+          setSubmittingSettings(false);
+          return;
+        }
+        if (newPassword !== confirmNewPassword) {
+          toast.error("Konfirmasi password baru tidak cocok!");
+          setSubmittingSettings(false);
+          return;
+        }
+
+        const { error: authError } = await supabase.auth.updateUser({
+          password: newPassword,
+        });
+
+        if (authError) throw authError;
+      }
+
+      toast.success("Pengaturan akun berhasil diperbarui!");
+      setShowSettingsModal(false);
+      setNewPassword("");
+      setConfirmNewPassword("");
+
+      // Dispatch custom event to notify parent components (like Dashboard) to refresh name
+      window.dispatchEvent(new Event("profileUpdated"));
+    } catch (error: any) {
+      toast.error("Gagal memperbarui pengaturan: " + error.message);
+    } finally {
+      setSubmittingSettings(false);
+    }
   };
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
@@ -181,9 +262,8 @@ export function Navbar() {
                           }
                           setShowNotifications(false);
                         }}
-                        className={`px-4 py-3 border-b border-[#F1F5F9] text-xs cursor-pointer hover:bg-slate-50 transition ${
-                          !notif.is_read ? "bg-blue-50/50 font-medium" : "text-gray-600"
-                        }`}
+                        className={`px-4 py-3 border-b border-[#F1F5F9] text-xs cursor-pointer hover:bg-slate-50 transition ${!notif.is_read ? "bg-blue-50/50 font-medium" : "text-gray-600"
+                          }`}
                       >
                         <p className="mb-1 text-gray-800">{notif.pesan}</p>
                         <p className="text-[10px] text-gray-400">
@@ -204,6 +284,16 @@ export function Navbar() {
                   <p className="text-sm font-semibold text-[#0F265C] truncate">{userName}</p>
                 </div>
                 <button
+                  onClick={() => {
+                    setShowSettingsModal(true);
+                    setShowUserDropdown(false);
+                  }}
+                  className="w-full text-left px-4 py-2 text-sm text-[#0F265C] hover:bg-slate-50 flex items-center space-x-2 transition border-b border-[#F1F5F9]"
+                >
+                  <Settings className="h-4 w-4 text-[#F7941D]" />
+                  <span>Pengaturan Akun</span>
+                </button>
+                <button
                   onClick={handleLogout}
                   className="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-50 flex items-center space-x-2 transition"
                 >
@@ -215,6 +305,92 @@ export function Navbar() {
           </div>
         </div>
       </div>
+
+      {/* Modal Pengaturan Akun Anggota */}
+      {showSettingsModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-custom max-w-sm w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 border-b border-[#E2E8F0] flex justify-between items-center bg-[#0F265C] text-white">
+              <h3 className="font-heading font-bold text-base flex items-center gap-2">
+                <Settings className="w-5 h-5 text-[#F7941D]" />
+                <span>Pengaturan Akun</span>
+              </h3>
+              <button
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  setNewPassword("");
+                  setConfirmNewPassword("");
+                }}
+                className="p-1 hover:bg-white/10 rounded text-gray-300 hover:text-white transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSettings} className="p-6 space-y-4 font-body">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Nama Lengkap</label>
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  required
+                  className="w-full border border-[#CBD5E1] rounded bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] transition text-gray-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                  Password Baru (Kosongkan jika tidak ingin mengubah)
+                </label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                  autoComplete="new-password"
+                  className="w-full border border-[#CBD5E1] rounded bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] transition text-gray-800"
+                />
+              </div>
+
+              {newPassword && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Konfirmasi Password Baru</label>
+                  <input
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Ketik ulang password baru"
+                    required
+                    className="w-full border border-[#CBD5E1] rounded bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#3E5C9A] transition text-gray-800"
+                  />
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    setNewPassword("");
+                    setConfirmNewPassword("");
+                  }}
+                  className="px-4 py-2 border border-gray-300 text-gray-700 bg-white hover:bg-slate-50 font-semibold rounded text-xs transition"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingSettings}
+                  className="px-4 py-2 bg-[#F7941D] text-white hover:bg-[#e0830f] font-semibold rounded text-xs shadow-sm transition disabled:opacity-50"
+                >
+                  {submittingSettings ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

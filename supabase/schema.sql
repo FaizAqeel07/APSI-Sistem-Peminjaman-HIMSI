@@ -19,7 +19,7 @@ DROP TABLE IF EXISTS public.profiles CASCADE;
 -- 1. PROFILES / tb_pengguna
 -- ============================================================
 CREATE TABLE public.profiles (
-  id            UUID PRIMARY KEY,
+  id            UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   full_name     TEXT NOT NULL,
   email         TEXT NOT NULL UNIQUE,
   role          TEXT DEFAULT 'anggota' CHECK (role IN ('anggota', 'admin')),
@@ -228,6 +228,25 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
+-- Function for admins to delete a user account securely
+CREATE OR REPLACE FUNCTION public.delete_user(p_user_id UUID)
+RETURNS VOID AS $$
+BEGIN
+  -- Verify caller is an admin
+  IF public.is_admin() THEN
+    -- Prevent self-deletion
+    IF p_user_id = auth.uid() THEN
+      RAISE EXCEPTION 'Tidak dapat menghapus akun Anda sendiri';
+    END IF;
+
+    -- Delete from auth.users (which cascades to public.profiles)
+    DELETE FROM auth.users WHERE id = p_user_id;
+  ELSE
+    RAISE EXCEPTION 'Akses ditolak';
+  END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assets ENABLE ROW LEVEL SECURITY;
@@ -243,8 +262,14 @@ CREATE POLICY "Allow select for self or admin or admin profiles" ON public.profi
 CREATE POLICY "Allow insert for self" ON public.profiles
   FOR INSERT WITH CHECK (auth.uid() = id);
 
+CREATE POLICY "Allow insert for admin" ON public.profiles
+  FOR INSERT WITH CHECK (public.is_admin());
+
 CREATE POLICY "Allow update for self" ON public.profiles
   FOR UPDATE USING (auth.uid() = id);
+
+CREATE POLICY "Allow update for admin" ON public.profiles
+  FOR UPDATE USING (public.is_admin());
 
 -- Assets Policies
 CREATE POLICY "Allow public select for authenticated users" ON public.assets
@@ -305,6 +330,54 @@ CREATE POLICY "Allow update own notifications" ON public.notifications
 -- Reports Policies
 CREATE POLICY "Allow all reports access for admin only" ON public.reports
   FOR ALL USING (public.is_admin());
+
+-- 1. Berikan wewenang bagi Admin untuk mengubah (update) data profil anggota lain
+DROP POLICY IF EXISTS "Allow update for admin" ON public.profiles;
+CREATE POLICY "Allow update for admin" ON public.profiles 
+  FOR UPDATE USING (public.is_admin());
+
+-- 2. Buat fungsi RPC hapus user untuk admin
+CREATE OR REPLACE FUNCTION public.delete_user(p_user_id UUID)
+RETURNS VOID AS $$
+BEGIN
+  IF public.is_admin() THEN
+    -- Mencegah admin menghapus dirinya sendiri
+    IF p_user_id = auth.uid() THEN
+      RAISE EXCEPTION 'Tidak dapat menghapus akun Anda sendiri';
+    END IF;
+    -- Hapus dari auth.users (cascade ke profiles)
+    DELETE FROM auth.users WHERE id = p_user_id;
+  ELSE
+    RAISE EXCEPTION 'Akses ditolak';
+  END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- 3. Buat fungsi RPC reset password untuk admin
+CREATE OR REPLACE FUNCTION public.reset_user_password(p_user_id UUID, p_new_password TEXT)
+RETURNS VOID AS $$
+BEGIN
+  IF public.is_admin() THEN
+    -- Update password langsung dengan hash Blowfish (crypt) di database
+    UPDATE auth.users
+    SET encrypted_password = crypt(p_new_password, gen_salt('bf'))
+    WHERE id = p_user_id;
+  ELSE
+    RAISE EXCEPTION 'Akses ditolak';
+  END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Temporary debug function to inspect password hash in auth.users
+CREATE OR REPLACE FUNCTION public.get_user_hash(p_user_id UUID)
+RETURNS TEXT AS $$
+DECLARE
+  v_hash TEXT;
+BEGIN
+  SELECT encrypted_password INTO v_hash FROM auth.users WHERE id = p_user_id;
+  RETURN v_hash;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- ============================================================
 -- INITIAL SEED DATA
